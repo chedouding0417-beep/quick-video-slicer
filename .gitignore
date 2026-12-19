@@ -1,0 +1,9 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/bin/
+win11-context-menu/shell_ext/target/
+win11-context-menu/qvs_shell_ext.dll
+.deps-tmp/
+release/
+*.log

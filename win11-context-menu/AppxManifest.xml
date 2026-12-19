@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap uap10 rescap desktop4 desktop5 com">
+
+  <Identity
+    Name="QuickVideoSlicer.ShellExt"
+    Publisher="CN=QuickVideoSlicer"
+    Version="1.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>快速视频裁切右键扩展</DisplayName>
+    <PublisherDisplayName>QuickVideoSlicer</PublisherDisplayName>
+    <Logo>Logo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="zh-cn" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="QuickVideoSlicerApp"
+      Executable="quick-video-slicer.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        AppListEntry="none"
+        DisplayName="快速视频裁切"
+        Description="快速框选并裁切 N卡回放视频片段"
+        BackgroundColor="transparent"
+        Square150x150Logo="Logo.png"
+        Square44x44Logo="Logo.png" />
+
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".mp4">
+              <desktop5:Verb Id="QuickSliceMp4" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mkv">
+              <desktop5:Verb Id="QuickSliceMkv" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mov">
+              <desktop5:Verb Id="QuickSliceMov" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".avi">
+              <desktop5:Verb Id="QuickSliceAvi" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".webm">
+              <desktop5:Verb Id="QuickSliceWebm" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".flv">
+              <desktop5:Verb Id="QuickSliceFlv" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".ts">
+              <desktop5:Verb Id="QuickSliceTs" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".m4v">
+              <desktop5:Verb Id="QuickSliceM4v" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".wmv">
+              <desktop5:Verb Id="QuickSliceWmv" Clsid="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Quick Video Slicer Shell Extension">
+              <com:Class Id="7C4E92D1-4B8A-4D6E-9F2A-8B1C6E3D5A01" Path="qvs_shell_ext.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

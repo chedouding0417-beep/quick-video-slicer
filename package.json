@@ -1,0 +1,25 @@
+{
+  "name": "quick-video-slicer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "fetch-deps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-deps.ps1",
+    "build:portable": "npx tauri build --no-bundle && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
+    "test:backend": "cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "lucide": "^0.469.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.7",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  }
+}

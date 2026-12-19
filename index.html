@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>快速视频裁切</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Slim Native Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="brand-fallback" class="app-title">快速视频裁切</span>
+          <div id="file-meta" class="file-meta hidden">
+            <span id="file-name" class="file-name" title=""></span>
+            <span id="meta-badges" class="meta-text"></span>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-open-file" class="tb-btn" title="打开视频文件 (Ctrl+O)">
+            <span class="icon-slot" data-icon="folder-open"></span>
+            <span>打开</span>
+          </button>
+          <button id="btn-context-menu" class="tb-btn" title="管理 Windows 右键菜单与导出设置">
+            <span id="ctx-status-dot" class="status-dot"></span>
+            <span>右键菜单</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Full-bleed Video Stage -->
+      <main class="stage">
+        <div id="video-viewport" class="video-viewport">
+          <video id="fallback-video" class="fallback-video hidden"></video>
+
+          <!-- Clean Native Empty State (no marketing card, no glow) -->
+          <div id="empty-state" class="empty-state">
+            <div class="empty-inner">
+              <div class="empty-glyph" data-icon="file-video"></div>
+              <p class="empty-title">拖入视频文件开始裁切</p>
+              <p class="empty-sub">支持在资源管理器中右键视频直接选择「快速裁切视频」</p>
+              <div class="empty-actions">
+                <button id="btn-empty-open" class="btn btn-primary">选择视频</button>
+                <button id="btn-empty-ctx" class="btn btn-secondary">右键菜单设置</button>
+              </div>
+              <div id="engine-badge" class="engine-note">正在初始化播放引擎...</div>
+            </div>
+          </div>
+
+          <!-- Loading indicator -->
+          <div id="loading-overlay" class="loading-overlay hidden">
+            <div class="spinner"></div>
+            <span id="loading-text">正在加载视频...</span>
+          </div>
+        </div>
+      </main>
+
+      <!-- Flat Transport & Quick-Trim Row -->
+      <section id="controls-bar" class="controls-bar disabled">
+        <div class="ctrl-group">
+          <button id="btn-play" class="flat-btn play-btn" title="播放 / 暂停 (Space)">
+            <span class="icon-slot" data-icon="play"></span>
+          </button>
+          <button id="btn-back-1s" class="flat-btn" title="后退 1 秒 (←)">-1s</button>
+          <button id="btn-prev-frame" class="flat-btn" title="上一帧 (,)">-1帧</button>
+          <button id="btn-next-frame" class="flat-btn" title="下一帧 (.)">+1帧</button>
+          <button id="btn-fwd-1s" class="flat-btn" title="前进 1 秒 (→)">+1s</button>
+
+          <span class="sep"></span>
+
+          <button id="btn-loop" class="flat-btn active" title="在选中片段内循环预览">
+            <span class="icon-slot" data-icon="repeat"></span>
+            <span>循环</span>
+          </button>
+
+          <div class="volume-box">
+            <button id="btn-mute" class="flat-btn" title="静音 / 取消静音 (M)">
+              <span class="icon-slot" data-icon="volume-2"></span>
+            </button>
+            <input id="volume-slider" type="range" min="0" max="100" value="100" title="音量" />
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <button id="btn-set-in" class="flat-btn" title="将当前位置设为起点 (I)">设起点 (I)</button>
+          <button id="btn-set-out" class="flat-btn" title="将当前位置设为终点 (O)">设终点 (O)</button>
+
+          <span class="sep"></span>
+
+          <button class="flat-btn quick-tail" data-tail="15">末15s</button>
+          <button class="flat-btn quick-tail" data-tail="30">末30s</button>
+          <button class="flat-btn quick-tail" data-tail="60">末60s</button>
+          <button id="btn-select-all" class="flat-btn">全片</button>
+        </div>
+
+        <div class="ctrl-group">
+          <div id="audio-track-wrap" class="select-wrap hidden" title="音轨预览与导出策略">
+            <span class="icon-slot" data-icon="headphones"></span>
+            <select id="audio-mode-select"></select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Clean Minimalist Timeline -->
+      <section id="timeline-section" class="timeline-section disabled">
+        <div class="timeline-header">
+          <div class="time-line">
+            <span id="time-current" class="time-now">00:00.00</span>
+            <span class="time-range-text">
+              选区 <span id="time-in">00:00.00</span> – <span id="time-out">00:00.00</span>
+            </span>
+          </div>
+
+          <div class="selection-summary">
+            <span>时长 <strong id="clip-duration">00:00.00</strong></span>
+            <span class="dot-sep">·</span>
+            <span>预估 <strong id="clip-est-size">--</strong></span>
+          </div>
+
+          <div class="zoom-box" title="缩放时间轴 (或在时间轴上使用滚轮)">
+            <span class="zoom-label">缩放</span>
+            <input id="timeline-zoom" type="range" min="1" max="12" step="0.5" value="1" />
+            <span id="zoom-value" class="zoom-value">1.0x</span>
+          </div>
+        </div>
+
+        <div id="timeline-scroll" class="timeline-scroll">
+          <div id="timeline-track" class="timeline-track">
+            <div id="timeline-thumbs" class="timeline-thumbs"></div>
+            <div id="timeline-ruler" class="timeline-ruler"></div>
+
+            <!-- Dimmed masks outside selection -->
+            <div id="mask-left" class="timeline-mask mask-left"></div>
+            <div id="mask-right" class="timeline-mask mask-right"></div>
+
+            <!-- Active Selection Frame -->
+            <div id="selection-box" class="selection-box">
+              <div id="handle-in" class="trim-handle handle-in" title="拖动调整起点">
+                <span class="handle-grip"></span>
+                <span id="tooltip-in" class="handle-tooltip"></span>
+              </div>
+              <div id="selection-drag-body" class="selection-drag-bar" title="按住底部蓝条可整体平移选区">
+                <span class="drag-bar-pill"></span>
+              </div>
+              <div id="handle-out" class="trim-handle handle-out" title="拖动调整终点">
+                <span class="handle-grip"></span>
+                <span id="tooltip-out" class="handle-tooltip"></span>
+              </div>
+            </div>
+
+            <!-- Playhead -->
+            <div id="playhead" class="playhead" title="拖动调整播放进度">
+              <div class="playhead-hit"></div>
+              <div class="playhead-cap"></div>
+              <div class="playhead-line"></div>
+              <span id="tooltip-playhead" class="playhead-tooltip"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Clean Native Footer Action Bar -->
+      <footer id="export-dock" class="export-dock disabled">
+        <div class="export-options">
+          <div class="segmented" role="radiogroup" aria-label="导出模式">
+            <button id="mode-lossless" class="seg-btn active" data-mode="lossless">无损直切</button>
+            <button id="mode-compress" class="seg-btn" data-mode="compress">压缩 / 限体积</button>
+          </div>
+
+          <div id="compress-preset-wrap" class="select-wrap hidden">
+            <select id="compress-preset-select" title="选择目标体积或分辨率预设">
+              <option value="limit_25mb">≤ 25 MB (Discord)</option>
+              <option value="limit_50mb">≤ 50 MB</option>
+              <option value="limit_100mb">≤ 100 MB (微信 / QQ)</option>
+              <option value="quality_1080p">1080p 均衡</option>
+              <option value="quality_720p">720p 轻量</option>
+            </select>
+          </div>
+
+          <label class="native-check" title="导出完成后自动将视频文件复制到剪贴板，可直接 Ctrl+V 发给朋友">
+            <input id="chk-auto-copy" type="checkbox" checked />
+            <span>导出后自动复制文件</span>
+          </label>
+        </div>
+
+        <div class="export-actions">
+          <div id="export-progress-wrap" class="export-progress-wrap hidden">
+            <div class="progress-info">
+              <span id="export-progress-msg">正在导出...</span>
+              <button id="btn-cancel-export" class="btn-link-danger">取消</button>
+            </div>
+            <div class="progress-bar">
+              <div id="export-progress-fill" class="progress-fill"></div>
+            </div>
+          </div>
+
+          <div id="export-buttons-wrap" class="export-buttons-wrap">
+            <button id="btn-export-same" class="btn btn-primary" title="直接导出到原视频所在文件夹 (Ctrl+S)">
+              <span>导出至同文件夹</span>
+            </button>
+
+            <div class="split-btn-group">
+              <button id="btn-export-custom" class="btn btn-secondary btn-export-custom" title="导出至自定义文件夹 (Ctrl+Shift+S)">
+                <span id="custom-export-label">导出至自定义文件夹</span>
+              </button>
+              <button id="btn-pick-custom-dir" class="btn btn-secondary btn-pick-dir" title="选择/更改自定义导出文件夹">
+                <span class="icon-slot" data-icon="folder-cog"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Toast Notification -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- Native Settings Dialog -->
+      <div id="settings-modal" class="modal-backdrop hidden">
+        <div class="modal-panel">
+          <div class="modal-header">
+            <h2>右键菜单与导出设置</h2>
+            <button id="btn-close-modal" class="flat-btn" title="关闭 (Esc)">✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="settings-section">
+              <div class="settings-head">
+                <div>
+                  <h3>经典右键菜单（Win10 / Win11 展开全部项 / 显示更多选项）</h3>
+                  <p class="muted">写入当前用户注册表，无需管理员权限，安装后右键视频即可看到「快速裁切视频」。</p>
+                </div>
+                <span id="badge-classic-status" class="status-text">检测中</span>
+              </div>
+              <div class="settings-actions">
+                <button id="btn-install-classic" class="btn btn-primary">安装右键菜单</button>
+                <button id="btn-uninstall-classic" class="btn btn-secondary">卸载</button>
+              </div>
+              <div id="classic-path-note" class="path-note"></div>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-head">
+                <div>
+                  <h3>Windows 11 新版一级右键菜单（可选）</h3>
+                  <p class="muted">仅当系统开启 Win11 默认折叠菜单时需要注册此 Sparse Package 扩展。</p>
+                </div>
+                <span id="badge-modern-status" class="status-text">检测中</span>
+              </div>
+              <div id="win11-override-tip" class="info-note hidden">
+                当前系统已启用「直接显示全部右键项」，安装上方经典右键菜单即可直接在一级菜单看到。
+              </div>
+              <div class="settings-actions">
+                <button id="btn-install-modern" class="btn btn-secondary">注册 Win11 一级菜单</button>
+                <button id="btn-uninstall-modern" class="btn btn-secondary">移除</button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>自定义导出文件夹</h3>
+              <p class="muted">记住常用路径后，点击主界面「导出至自定义文件夹」可直接一键导出。</p>
+              <div class="custom-dir-row">
+                <input id="input-custom-dir" type="text" readonly placeholder="未设置（导出时选择）" />
+                <button id="btn-modal-pick-dir" class="btn btn-secondary">浏览...</button>
+                <button id="btn-modal-clear-dir" class="btn btn-secondary">清除</button>
+              </div>
+            </div>
+
+            <div class="settings-section compact">
+              <label class="native-check">
+                <input id="chk-prefer-nvenc" type="checkbox" checked />
+                <span>压缩模式优先使用 NVIDIA NVENC 显卡硬件加速</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
