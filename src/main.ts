@@ -23,13 +23,18 @@ import {
 import { TimelineController, formatBytes, formatTime } from './timeline';
 import type {
   AppConfig,
+  ClipSegmentItem,
   ContextMenuStatus,
   ExportProgressEvent,
   ExportRequest,
   ExportResult,
   MpvStatus,
+  MultiBatchMode,
+  MultiExportRequest,
+  MultiExportResult,
   PlayerStateEvent,
   ThumbnailFrame,
+  TransitionType,
   VideoInfo,
 } from './types';
 
@@ -92,6 +97,12 @@ class QuickVideoSlicerApp {
   private audioMode = 'track:0';
   private exportMode: 'lossless' | 'compress' = 'lossless';
   private compressPreset = 'limit_25mb';
+  private segments: ClipSegmentItem[] = [];
+  private nextSegmentId = 1;
+  private activeSegmentId: number | null = null;
+  private multiBatchMode: MultiBatchMode = 'separate';
+  private transition: TransitionType = 'none';
+  private transitionDuration = 0.5;
   private modalOpen = false;
   private loadingVideo = false;
   private exporting = false;
@@ -107,9 +118,7 @@ class QuickVideoSlicerApp {
 
     this.timeline = new TimelineController({
       onRangeChange: (inT, outT) => {
-        this.inTime = inT;
-        this.outTime = outT;
-        this.updateTimeDisplays();
+        this.syncActiveSegmentRange(inT, outT);
       },
       onSeek: (time, exact) => {
         this.seekTo(time, exact);
@@ -326,6 +335,10 @@ class QuickVideoSlicerApp {
       this.inTime = 0;
       this.outTime = info.duration;
       this.currentTime = 0;
+      const firstId = this.nextSegmentId++;
+      this.segments = [{ id: firstId, startTime: 0, endTime: info.duration, selected: true }];
+      this.activeSegmentId = firstId;
+      this.renderSegmentsUI();
 
       // Default audio strategy: mix all tracks if 2+ tracks (e.g. NVIDIA Game + Mic)
       if (info.audioTracks.length >= 2) {
@@ -474,9 +487,276 @@ class QuickVideoSlicerApp {
     document.getElementById('time-out')!.textContent = formatTime(this.outTime);
     document.getElementById('time-current')!.textContent = formatTime(this.currentTime);
 
-    const span = Math.max(0, this.outTime - this.inTime);
-    document.getElementById('clip-duration')!.textContent = formatTime(span);
-    document.getElementById('clip-est-size')!.textContent = this.estimateOutputSize(span);
+    const targetSpan = this.getEffectiveExportDuration();
+    document.getElementById('clip-duration')!.textContent = formatTime(targetSpan);
+    document.getElementById('clip-est-size')!.textContent = this.estimateOutputSize(targetSpan);
+  }
+
+  private getActiveSegment(): ClipSegmentItem | null {
+    if (this.segments.length === 0) return null;
+    const found = this.segments.find((s) => s.id === this.activeSegmentId);
+    if (found) return found;
+    this.activeSegmentId = this.segments[0].id;
+    return this.segments[0];
+  }
+
+  private syncActiveSegmentRange(inT: number, outT: number): void {
+    this.inTime = inT;
+    this.outTime = outT;
+    const active = this.getActiveSegment();
+    if (active) {
+      active.startTime = inT;
+      active.endTime = outT;
+      if (this.segments.length >= 2) {
+        const chipTimes = document.querySelector<HTMLElement>(
+          `.seg-chip[data-seg-id="${active.id}"] .seg-times`
+        );
+        const chipDur = document.querySelector<HTMLElement>(
+          `.seg-chip[data-seg-id="${active.id}"] .seg-dur`
+        );
+        if (chipTimes) chipTimes.textContent = `${formatTime(inT, false)}–${formatTime(outT, false)}`;
+        if (chipDur) chipDur.textContent = `(${(outT - inT).toFixed(1)}s)`;
+      }
+    }
+    this.updateTimeDisplays();
+  }
+
+  private getTargetSegmentsForExport(): ClipSegmentItem[] {
+    return this.segments.filter((s) => s.selected);
+  }
+
+  private getEffectiveExportDuration(): number {
+    const list = this.getTargetSegmentsForExport();
+    if (list.length === 0) return 0;
+    const rawSum = list.reduce((acc, s) => acc + Math.max(0, s.endTime - s.startTime), 0);
+    if (this.multiBatchMode === 'merge' && this.transition !== 'none' && list.length > 1) {
+      const minDur = Math.min(...list.map((s) => Math.max(0.1, s.endTime - s.startTime)));
+      const td = Math.min(this.transitionDuration, Math.max(0.15, minDur * 0.45));
+      return Math.max(0.1, rawSum - td * (list.length - 1));
+    }
+    return rawSum;
+  }
+
+  /** Split the segment under the white playhead into two cleanly adjacent segments */
+  private splitAtPlayhead(): void {
+    if (!this.videoInfo || this.segments.length === 0) return;
+    const t = this.currentTime;
+    const minPart = 0.25;
+
+    // Prefer splitting the active segment if playhead is inside it; otherwise find any containing segment
+    let targetIdx = this.segments.findIndex(
+      (s) => s.id === this.activeSegmentId && t > s.startTime + minPart && t < s.endTime - minPart
+    );
+    if (targetIdx < 0) {
+      targetIdx = this.segments.findIndex(
+        (s) => t > s.startTime + minPart && t < s.endTime - minPart
+      );
+    }
+
+    if (targetIdx < 0) {
+      this.showToast('error', '无法在此处分割', '请先把白色进度条移到某个片段中间位置再点「✂ 分割」');
+      return;
+    }
+
+    const orig = this.segments[targetIdx];
+    const rightSeg: ClipSegmentItem = {
+      id: this.nextSegmentId++,
+      startTime: t,
+      endTime: orig.endTime,
+      selected: orig.selected,
+    };
+    orig.endTime = t;
+    this.segments.splice(targetIdx + 1, 0, rightSeg);
+
+    // Focus the right half so user can keep scrubbing forward & cutting
+    this.activeSegmentId = rightSeg.id;
+    this.inTime = rightSeg.startTime;
+    this.outTime = rightSeg.endTime;
+    this.timeline.setRange(this.inTime, this.outTime);
+    this.renderSegmentsUI();
+  }
+
+  /** Add a brand-new standalone segment on the timeline and switch to editing it immediately */
+  private addNewSegment(): void {
+    if (!this.videoInfo) return;
+    const dur = this.videoInfo.duration;
+    const defaultLen = Math.min(15, Math.max(2, dur * 0.18));
+    const active = this.getActiveSegment();
+
+    let start = this.currentTime;
+    if (active && Math.abs(start - active.startTime) < 0.3) {
+      // Place right after the active segment if playhead hasn't moved
+      start = active.endTime < dur - 0.5 ? active.endTime : Math.max(0, dur - defaultLen);
+    }
+    if (start > dur - 0.5) {
+      start = Math.max(0, dur - defaultLen);
+    }
+    const end = Math.min(dur, start + defaultLen);
+
+    const seg: ClipSegmentItem = {
+      id: this.nextSegmentId++,
+      startTime: start,
+      endTime: end,
+      selected: true,
+    };
+    this.segments.push(seg);
+    this.activeSegmentId = seg.id;
+    this.inTime = seg.startTime;
+    this.outTime = seg.endTime;
+    this.timeline.setRange(this.inTime, this.outTime);
+    this.renderSegmentsUI();
+    void this.seekTo(seg.startTime, true);
+  }
+
+  private selectSegmentForEdit(seg: ClipSegmentItem): void {
+    this.activeSegmentId = seg.id;
+    this.inTime = seg.startTime;
+    this.outTime = seg.endTime;
+    this.timeline.setRange(this.inTime, this.outTime);
+    this.renderSegmentsUI();
+    void this.seekTo(seg.startTime, true);
+  }
+
+  private renderSegmentsUI(): void {
+    const panel = document.getElementById('segments-panel')!;
+    const listEl = document.getElementById('segments-list')!;
+    const countLabel = document.getElementById('segments-count-label')!;
+    const transControls = document.getElementById('transition-controls')!;
+    const transDurWrap = document.getElementById('transition-dur-wrap')!;
+
+    if (this.segments.length <= 1) {
+      panel.classList.add('hidden');
+      listEl.innerHTML = '';
+      this.timeline.renderSavedSegments([], null, () => {});
+      this.updateExportButtonLabels();
+      this.updateTimeDisplays();
+      this.syncMpvBounds();
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    const selectedCount = this.segments.filter((s) => s.selected).length;
+    countLabel.textContent = `共 ${this.segments.length} 段（已勾选 ${selectedCount} 段）`;
+
+    const isMerge = this.multiBatchMode === 'merge';
+    document.getElementById('batch-separate')!.classList.toggle('active', !isMerge);
+    document.getElementById('batch-merge')!.classList.toggle('active', isMerge);
+    transControls.classList.toggle('hidden', !isMerge);
+    transDurWrap.classList.toggle('hidden', !isMerge || this.transition === 'none');
+
+    listEl.innerHTML = '';
+    this.segments.forEach((seg, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'seg-chip';
+      chip.dataset.segId = String(seg.id);
+      if (seg.id === this.activeSegmentId) chip.classList.add('active');
+      if (!seg.selected) chip.classList.add('unchecked');
+
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = seg.selected;
+      chk.title = '勾选 = 导出此片段；取消勾选 = 跳过';
+      chk.addEventListener('change', () => {
+        seg.selected = chk.checked;
+        this.renderSegmentsUI();
+      });
+      chip.appendChild(chk);
+
+      const body = document.createElement('div');
+      body.className = 'seg-chip-body';
+      body.title = '点击切换到此片段，可直接拖动时间轴把手微调';
+      body.innerHTML = `<span class="seg-idx">#${idx + 1}</span><span class="seg-times">${formatTime(seg.startTime, false)}–${formatTime(seg.endTime, false)}</span><span class="seg-dur">(${(seg.endTime - seg.startTime).toFixed(1)}s)</span>`;
+      body.addEventListener('click', () => this.selectSegmentForEdit(seg));
+      chip.appendChild(body);
+
+      const ops = document.createElement('div');
+      ops.className = 'seg-chip-ops';
+
+      if (idx > 0) {
+        const upBtn = document.createElement('button');
+        upBtn.className = 'seg-op-btn';
+        upBtn.textContent = '‹';
+        upBtn.title = '前移导出顺序';
+        upBtn.addEventListener('click', () => {
+          [this.segments[idx - 1], this.segments[idx]] = [this.segments[idx], this.segments[idx - 1]];
+          this.renderSegmentsUI();
+        });
+        ops.appendChild(upBtn);
+      }
+
+      if (idx < this.segments.length - 1) {
+        const dnBtn = document.createElement('button');
+        dnBtn.className = 'seg-op-btn';
+        dnBtn.textContent = '›';
+        dnBtn.title = '后移导出顺序';
+        dnBtn.addEventListener('click', () => {
+          [this.segments[idx], this.segments[idx + 1]] = [this.segments[idx + 1], this.segments[idx]];
+          this.renderSegmentsUI();
+        });
+        ops.appendChild(dnBtn);
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'seg-op-btn del';
+      delBtn.textContent = '×';
+      delBtn.title = '删除此片段';
+      delBtn.addEventListener('click', () => {
+        this.segments.splice(idx, 1);
+        if (this.activeSegmentId === seg.id && this.segments.length > 0) {
+          const next = this.segments[Math.min(idx, this.segments.length - 1)];
+          this.activeSegmentId = next.id;
+          this.inTime = next.startTime;
+          this.outTime = next.endTime;
+          this.timeline.setRange(this.inTime, this.outTime);
+        }
+        this.renderSegmentsUI();
+      });
+      ops.appendChild(delBtn);
+
+      chip.appendChild(ops);
+      listEl.appendChild(chip);
+    });
+
+    this.timeline.renderSavedSegments(this.segments, this.activeSegmentId, (seg) =>
+      this.selectSegmentForEdit(seg)
+    );
+    this.updateExportButtonLabels();
+    this.updateTimeDisplays();
+    this.syncMpvBounds();
+  }
+
+  private updateExportButtonLabels(): void {
+    const sameLabel = document.getElementById('same-export-label')!;
+    const customLabel = document.getElementById('custom-export-label')!;
+
+    let customTarget = '自定义文件夹';
+    if (this.config.customExportDir) {
+      const parts = this.config.customExportDir.replace(/[/\\]+$/, '').split(/[/\\]/);
+      customTarget = parts[parts.length - 1] || this.config.customExportDir;
+    }
+
+    const targets = this.getTargetSegmentsForExport();
+    const n = targets.length;
+
+    if (this.segments.length <= 1 || n <= 1) {
+      sameLabel.textContent = '导出至同文件夹';
+      customLabel.textContent = this.config.customExportDir
+        ? `导出至: ${customTarget}`
+        : '导出至自定义文件夹';
+      return;
+    }
+
+    if (this.multiBatchMode === 'separate') {
+      sameLabel.textContent = `导出 ${n} 个文件至同文件夹`;
+      customLabel.textContent = this.config.customExportDir
+        ? `导出 ${n} 个至: ${customTarget}`
+        : `导出 ${n} 个至自定义`;
+    } else {
+      sameLabel.textContent = `合并 ${n} 段至同文件夹`;
+      customLabel.textContent = this.config.customExportDir
+        ? `合并 ${n} 段至: ${customTarget}`
+        : `合并 ${n} 段至自定义`;
+    }
   }
 
   private estimateOutputSize(spanSec: number): string {
@@ -565,21 +845,17 @@ class QuickVideoSlicerApp {
   }
 
   private updateCustomDirUI(): void {
-    const label = document.getElementById('custom-export-label')!;
     const btn = document.getElementById('btn-export-custom')!;
     const modalInput = document.getElementById('input-custom-dir') as HTMLInputElement;
 
     if (this.config.customExportDir) {
-      const parts = this.config.customExportDir.replace(/[/\\]+$/, '').split(/[/\\]/);
-      const leaf = parts[parts.length - 1] || this.config.customExportDir;
-      label.textContent = `导出至: ${leaf}`;
       btn.title = `一键导出至自定义文件夹：${this.config.customExportDir} (Ctrl+Shift+S)`;
       modalInput.value = this.config.customExportDir;
     } else {
-      label.textContent = '导出至自定义文件夹';
       btn.title = '选择目标文件夹并导出 (Ctrl+Shift+S)';
       modalInput.value = '';
     }
+    this.updateExportButtonLabels();
   }
 
   private async pickCustomDirectory(): Promise<string | null> {
@@ -612,6 +888,90 @@ class QuickVideoSlicerApp {
       }
     }
 
+    const targetSegs = this.getTargetSegmentsForExport();
+    if (targetSegs.length === 0) {
+      this.showToast('error', '未勾选任何片段', '请至少勾选 1 个要导出的片段');
+      return;
+    }
+
+    // Multi-segment export path (2+ checked segments)
+    if (targetSegs.length >= 2) {
+      this.exporting = true;
+      document.getElementById('export-buttons-wrap')!.classList.add('hidden');
+      document.getElementById('export-progress-wrap')!.classList.remove('hidden');
+      document.getElementById('export-progress-fill')!.style.width = '2%';
+      document.getElementById('export-progress-msg')!.textContent = '正在准备多段导出...';
+
+      const batchMode: 'separate' | 'merge' = this.multiBatchMode;
+
+      const multiReq: MultiExportRequest = {
+        inputPath: this.videoInfo.path,
+        outputDir,
+        segments: targetSegs.map((s) => ({ startTime: s.startTime, endTime: s.endTime })),
+        batchMode,
+        transition: batchMode === 'merge' ? this.transition : 'none',
+        transitionDuration: this.transitionDuration,
+        mode: this.exportMode,
+        compressPreset: this.compressPreset,
+        audioMode: this.audioMode,
+        audioTrackCount: this.videoInfo.audioTracks.length,
+        videoHeight: this.videoInfo.height,
+        videoFps: this.videoInfo.fps,
+        preferNvenc: this.config.preferNvenc,
+        copyToClipboard: this.config.autoCopyClipboard,
+      };
+
+      try {
+        const res = await invoke<MultiExportResult>('export_multi_clips', { request: multiReq });
+        const secStr = (res.elapsedMs / 1000).toFixed(2);
+        const count = res.outputPaths.length;
+        const clipNote = res.copiedToClipboard
+          ? count > 1
+            ? `已将全部 ${count} 个文件复制到剪贴板，可直接 Ctrl+V 发送！`
+            : '已复制到剪贴板，可直接 Ctrl+V 发给朋友！'
+          : res.clipboardError
+            ? `剪贴板复制失败: ${res.clipboardError}`
+            : '已保存到目标文件夹';
+
+        const namesPreview =
+          res.fileNames.length <= 2
+            ? res.fileNames.join('、')
+            : `${res.fileNames[0]} 等 ${res.fileNames.length} 个文件`;
+
+        this.showToast(
+          'success',
+          `导出成功 (${formatBytes(res.totalSize)} · 耗时 ${secStr}s)`,
+          `${namesPreview} · ${res.usedEncoder}\n${clipNote}`,
+          [
+            {
+              label: '在文件夹中定位',
+              onClick: () => void invoke('reveal_in_explorer', { path: res.outputPaths[0] }),
+            },
+            {
+              label: count > 1 ? `复制全部 ${count} 个文件` : '复制文件',
+              onClick: async () => {
+                try {
+                  await invoke('copy_files_to_clipboard', { paths: res.outputPaths });
+                  this.showToast('success', '已复制到剪贴板', '现在可以直接 Ctrl+V 粘贴发送');
+                } catch (e) {
+                  this.showToast('error', '复制失败', String(e));
+                }
+              },
+            },
+          ]
+        );
+      } catch (err) {
+        this.showToast('error', '多段导出未完成', String(err));
+      } finally {
+        this.exporting = false;
+        document.getElementById('export-progress-wrap')!.classList.add('hidden');
+        document.getElementById('export-buttons-wrap')!.classList.remove('hidden');
+      }
+      return;
+    }
+
+    // Single checked segment export
+    const onlySeg = targetSegs[0];
     this.exporting = true;
     document.getElementById('export-buttons-wrap')!.classList.add('hidden');
     document.getElementById('export-progress-wrap')!.classList.remove('hidden');
@@ -621,8 +981,8 @@ class QuickVideoSlicerApp {
     const request: ExportRequest = {
       inputPath: this.videoInfo.path,
       outputDir,
-      startTime: this.inTime,
-      endTime: this.outTime,
+      startTime: onlySeg.startTime,
+      endTime: onlySeg.endTime,
       mode: this.exportMode,
       compressPreset: this.compressPreset,
       audioMode: this.audioMode,
@@ -767,6 +1127,45 @@ class QuickVideoSlicerApp {
   }
 
   private bindUIEvents(): void {
+    // Custom frameless titlebar controls
+    const win = getCurrentWindow();
+    const shell = document.getElementById('app')!;
+    const iconMax = document.getElementById('icon-win-max')!;
+    const iconRestore = document.getElementById('icon-win-restore')!;
+    const btnMax = document.getElementById('btn-win-max')!;
+
+    const syncMaxState = async () => {
+      try {
+        const maxed = await win.isMaximized();
+        shell.classList.toggle('maximized', maxed);
+        iconMax.classList.toggle('hidden', maxed);
+        iconRestore.classList.toggle('hidden', !maxed);
+        btnMax.title = maxed ? '向下还原' : '最大化';
+      } catch {
+        // ignore
+      }
+    };
+    void syncMaxState();
+    void win.onResized(() => {
+      void syncMaxState();
+      this.syncMpvBounds();
+    });
+
+    document.getElementById('btn-win-min')!.addEventListener('click', () => void win.minimize());
+    btnMax.addEventListener('click', () => void win.toggleMaximize());
+    document.getElementById('btn-win-close')!.addEventListener('click', () => void win.close());
+
+    document.getElementById('titlebar')!.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const el = e.target as HTMLElement | null;
+      if (el && el.closest('button, input, select, a')) return;
+      if (e.detail === 2) {
+        void win.toggleMaximize();
+      } else {
+        void win.startDragging();
+      }
+    });
+
     document.getElementById('btn-open-file')!.addEventListener('click', () => void this.pickVideoFile());
     document.getElementById('btn-empty-open')!.addEventListener('click', () => void this.pickVideoFile());
     document.getElementById('btn-context-menu')!.addEventListener('click', () => this.openSettingsModal());
@@ -812,29 +1211,69 @@ class QuickVideoSlicerApp {
       }
     });
 
-    // Quick In/Out & NVIDIA Instant Replay tail presets
+    // Quick In/Out, Split & Add Segment
     document.getElementById('btn-set-in')!.addEventListener('click', () => this.markInAtCurrent());
     document.getElementById('btn-set-out')!.addEventListener('click', () => this.markOutAtCurrent());
+    document.getElementById('btn-split-segment')!.addEventListener('click', () => this.splitAtPlayhead());
+    document.getElementById('btn-add-segment')!.addEventListener('click', () => this.addNewSegment());
+
+    // Multi-segment panel controls
+    document.getElementById('btn-seg-select-all')!.addEventListener('click', () => {
+      const allChecked = this.segments.every((s) => s.selected);
+      this.segments.forEach((s) => {
+        s.selected = !allChecked;
+      });
+      this.renderSegmentsUI();
+    });
+
+    document.getElementById('btn-seg-reset')!.addEventListener('click', () => {
+      if (!this.videoInfo) return;
+      const id = this.nextSegmentId++;
+      this.segments = [{ id, startTime: 0, endTime: this.videoInfo.duration, selected: true }];
+      this.activeSegmentId = id;
+      this.inTime = 0;
+      this.outTime = this.videoInfo.duration;
+      this.timeline.setRange(this.inTime, this.outTime);
+      this.renderSegmentsUI();
+    });
+
+    document.getElementById('batch-separate')!.addEventListener('click', () => {
+      this.multiBatchMode = 'separate';
+      this.renderSegmentsUI();
+    });
+
+    document.getElementById('batch-merge')!.addEventListener('click', () => {
+      this.multiBatchMode = 'merge';
+      this.renderSegmentsUI();
+    });
+
+    const transSel = document.getElementById('transition-select') as HTMLSelectElement;
+    transSel.addEventListener('change', () => {
+      this.transition = transSel.value as TransitionType;
+      this.renderSegmentsUI();
+    });
+
+    const transDurSel = document.getElementById('transition-duration') as HTMLSelectElement;
+    transDurSel.addEventListener('change', () => {
+      this.transitionDuration = parseFloat(transDurSel.value) || 0.5;
+      this.updateTimeDisplays();
+    });
 
     document.querySelectorAll<HTMLButtonElement>('.quick-tail').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!this.videoInfo) return;
         const tail = Number(btn.dataset.tail || '30');
         const nextIn = Math.max(0, this.videoInfo.duration - tail);
-        this.inTime = nextIn;
-        this.outTime = this.videoInfo.duration;
-        this.timeline.setRange(this.inTime, this.outTime);
-        this.updateTimeDisplays();
-        void this.seekTo(this.inTime, true);
+        this.timeline.setRange(nextIn, this.videoInfo.duration);
+        this.syncActiveSegmentRange(nextIn, this.videoInfo.duration);
+        void this.seekTo(nextIn, true);
       });
     });
 
     document.getElementById('btn-select-all')!.addEventListener('click', () => {
       if (!this.videoInfo) return;
-      this.inTime = 0;
-      this.outTime = this.videoInfo.duration;
-      this.timeline.setRange(this.inTime, this.outTime);
-      this.updateTimeDisplays();
+      this.timeline.setRange(0, this.videoInfo.duration);
+      this.syncActiveSegmentRange(0, this.videoInfo.duration);
     });
 
     // Audio track switching (live preview + export)
@@ -943,19 +1382,17 @@ class QuickVideoSlicerApp {
   private markInAtCurrent(): void {
     if (!this.videoInfo) return;
     const minSpan = Math.min(0.2, this.videoInfo.duration);
-    this.inTime = Math.min(this.currentTime, this.outTime - minSpan);
-    if (this.inTime < 0) this.inTime = 0;
-    this.timeline.setRange(this.inTime, this.outTime);
-    this.updateTimeDisplays();
+    const nextIn = Math.max(0, Math.min(this.currentTime, this.outTime - minSpan));
+    this.timeline.setRange(nextIn, this.outTime);
+    this.syncActiveSegmentRange(nextIn, this.outTime);
   }
 
   private markOutAtCurrent(): void {
     if (!this.videoInfo) return;
     const minSpan = Math.min(0.2, this.videoInfo.duration);
-    this.outTime = Math.max(this.currentTime, this.inTime + minSpan);
-    if (this.outTime > this.videoInfo.duration) this.outTime = this.videoInfo.duration;
-    this.timeline.setRange(this.inTime, this.outTime);
-    this.updateTimeDisplays();
+    const nextOut = Math.min(this.videoInfo.duration, Math.max(this.currentTime, this.inTime + minSpan));
+    this.timeline.setRange(this.inTime, nextOut);
+    this.syncActiveSegmentRange(this.inTime, nextOut);
   }
 
   private bindKeyboardShortcuts(): void {
@@ -1004,6 +1441,12 @@ class QuickVideoSlicerApp {
       } else if (e.key.toLowerCase() === 'o') {
         e.preventDefault();
         this.markOutAtCurrent();
+      } else if (e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        this.splitAtPlayhead();
+      } else if (e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        this.addNewSegment();
       } else if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         document.getElementById('btn-mute')!.click();

@@ -3,7 +3,9 @@ mod mpv_player;
 mod paths;
 mod windows_integration;
 
-use media::{ExportRequest, ExportResult, ThumbnailFrame, VideoInfo};
+use media::{
+    ExportRequest, ExportResult, MultiExportRequest, MultiExportResult, ThumbnailFrame, VideoInfo,
+};
 use mpv_player::{MpvManager, MpvStatus};
 use paths::{is_supported_video_file, load_config, save_config, AppConfig};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,6 +75,20 @@ async fn export_clip(
     tauri::async_runtime::spawn_blocking(move || media::export_clip(&app, &request, &cancel_flag))
         .await
         .map_err(|e| format!("导出任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn export_multi_clips(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MultiExportRequest,
+) -> Result<MultiExportResult, String> {
+    let cancel_flag = state.export_cancel.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        media::export_multi_clips(&app, &request, &cancel_flag)
+    })
+    .await
+    .map_err(|e| format!("多段导出任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -158,6 +174,11 @@ fn copy_file_to_clipboard(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn copy_files_to_clipboard(paths: Vec<String>) -> Result<(), String> {
+    windows_integration::copy_files_to_clipboard(&paths)
+}
+
+#[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
     windows_integration::reveal_in_explorer(&path)
 }
@@ -226,6 +247,7 @@ pub fn run() {
             probe_video,
             generate_thumbnails,
             export_clip,
+            export_multi_clips,
             cancel_export,
             mpv_init,
             mpv_set_bounds,
@@ -237,6 +259,7 @@ pub fn run() {
             mpv_set_volume,
             mpv_set_mute,
             copy_file_to_clipboard,
+            copy_files_to_clipboard,
             reveal_in_explorer,
             get_context_menu_status,
             install_classic_context_menu,

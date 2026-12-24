@@ -79,6 +79,44 @@ export interface ExportResult {
   clipboardError: string | null;
 }
 
+export interface ClipSegmentItem {
+  id: number;
+  startTime: number;
+  endTime: number;
+  selected: boolean;
+}
+
+export type MultiBatchMode = 'separate' | 'merge';
+
+export type TransitionType = 'none' | 'fade' | 'fadeblack' | 'slideleft' | 'wipeleft' | 'dissolve';
+
+export interface MultiExportRequest {
+  inputPath: string;
+  outputDir: string;
+  segments: Array<{ startTime: number; endTime: number }>;
+  batchMode: 'separate' | 'merge';
+  transition: TransitionType;
+  transitionDuration: number;
+  mode: 'lossless' | 'compress';
+  compressPreset: string;
+  audioMode: string;
+  audioTrackCount: number;
+  videoHeight: number;
+  videoFps: number;
+  preferNvenc: boolean;
+  copyToClipboard: boolean;
+}
+
+export interface MultiExportResult {
+  outputPaths: string[];
+  fileNames: string[];
+  totalSize: number;
+  elapsedMs: number;
+  usedEncoder: string;
+  copiedToClipboard: boolean;
+  clipboardError: string | null;
+}
+
 export interface ContextMenuStatus {
   classicInstalled: boolean;
   classicExePath: string | null;

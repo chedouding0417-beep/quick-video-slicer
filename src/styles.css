@@ -67,18 +67,23 @@ body {
   width: 100vw;
   height: 100vh;
   background: var(--bg-window);
+  border: 1px solid #323232;
+}
+
+.app-shell.maximized {
+  border: none;
 }
 
 /* ==========================================================================
-   Slim Header
+   Integrated Custom Titlebar (Win11 Fluent)
    ========================================================================== */
 .topbar {
-  height: 40px;
-  padding: 0 12px;
+  height: 38px;
+  padding: 0 0 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   background: var(--bg-window);
   border-bottom: 1px solid var(--divider);
   flex-shrink: 0;
@@ -87,9 +92,17 @@ body {
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
+  height: 100%;
+}
+
+.app-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .app-title {
@@ -127,8 +140,59 @@ body {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 4px;
+  height: 100%;
   flex-shrink: 0;
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+
+.win-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--divider);
+  margin-right: 2px;
+}
+
+.win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+.win-btn {
+  width: 44px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.win-btn:hover {
+  background: var(--bg-hover-subtle);
+  color: var(--text-primary);
+}
+
+.win-btn:active {
+  background: var(--bg-pressed-subtle);
+}
+
+.win-btn.win-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.win-btn.win-close:active {
+  background: #a52417;
+  color: #ffffff;
 }
 
 .tb-btn {
@@ -416,6 +480,26 @@ body {
   color: var(--accent);
 }
 
+.flat-btn.add-seg-btn {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.flat-btn.add-seg-btn:hover {
+  background: rgba(96, 205, 255, 0.12);
+  color: var(--accent-hover);
+}
+
+.flat-btn.xs-btn {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+
+.flat-btn.danger-text:hover {
+  color: var(--danger);
+}
+
 .sep {
   width: 1px;
   height: 16px;
@@ -615,6 +699,48 @@ input[type='range']:hover::-webkit-slider-thumb {
   pointer-events: none;
 }
 
+.timeline-segments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tl-seg-mark {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  background: rgba(96, 205, 255, 0.14);
+  border: 1px solid rgba(96, 205, 255, 0.48);
+  border-radius: 3px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.tl-seg-mark.unchecked {
+  background: rgba(166, 166, 166, 0.08);
+  border-color: rgba(166, 166, 166, 0.35);
+  border-style: dashed;
+}
+
+.tl-seg-mark.active {
+  background: rgba(96, 205, 255, 0.24);
+  border-color: var(--accent);
+}
+
+.tl-seg-tag {
+  position: absolute;
+  bottom: 2px;
+  left: 3px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(20, 20, 20, 0.82);
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
 .ruler-tick {
   position: absolute;
   top: 0;
@@ -809,6 +935,163 @@ input[type='range']:hover::-webkit-slider-thumb {
 
 .playhead.dragging .playhead-tooltip {
   opacity: 1;
+}
+
+/* ==========================================================================
+   Compact Multi-Segment Strip (Native Win11 Matte)
+   ========================================================================== */
+.segments-panel {
+  padding: 6px 12px 8px;
+  background: var(--bg-window);
+  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.segments-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.segments-bar-left,
+.segments-bar-right,
+.transition-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.segments-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.segments-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sm-segmented .seg-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.select-wrap.sm-select {
+  height: 25px;
+  padding: 0 6px;
+}
+
+.select-wrap.sm-select select {
+  font-size: 11.5px;
+}
+
+.segments-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.segments-list::-webkit-scrollbar {
+  height: 5px;
+}
+
+.segments-list::-webkit-scrollbar-thumb {
+  background: #3e3e3e;
+  border-radius: 3px;
+}
+
+.seg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg-control);
+  border: 1px solid var(--border-control);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-chip.active {
+  border-color: var(--accent);
+  background: #242d33;
+}
+
+.seg-chip.unchecked {
+  opacity: 0.55;
+}
+
+.seg-chip input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.seg-chip-body {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  cursor: pointer;
+  padding: 2px 2px;
+}
+
+.seg-idx {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.seg-times {
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.seg-dur {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.seg-chip-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 2px;
+  border-left: 1px solid var(--divider);
+  padding-left: 4px;
+}
+
+.seg-op-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.seg-op-btn:hover {
+  background: var(--bg-hover-subtle);
+  color: var(--text-primary);
+}
+
+.seg-op-btn.del:hover {
+  color: var(--danger);
 }
 
 /* ==========================================================================

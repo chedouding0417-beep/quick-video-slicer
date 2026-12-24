@@ -7,24 +7,54 @@
   </head>
   <body>
     <div id="app" class="app-shell">
-      <!-- Slim Native Header -->
-      <header class="topbar">
-        <div class="topbar-left">
-          <span id="brand-fallback" class="app-title">快速视频裁切</span>
-          <div id="file-meta" class="file-meta hidden">
-            <span id="file-name" class="file-name" title=""></span>
-            <span id="meta-badges" class="meta-text"></span>
+      <!-- Integrated Custom Titlebar -->
+      <header id="titlebar" class="topbar" data-tauri-drag-region>
+        <div class="topbar-left" data-tauri-drag-region>
+          <span class="app-mark" data-tauri-drag-region>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+              <rect x="1.5" y="3" width="13" height="10" rx="2" stroke="#60cdff" stroke-width="1.4" />
+              <path d="M6.8 5.8L10.6 8L6.8 10.2V5.8Z" fill="#f3f3f3" />
+            </svg>
+          </span>
+          <span id="brand-fallback" class="app-title" data-tauri-drag-region>快速视频裁切</span>
+          <div id="file-meta" class="file-meta hidden" data-tauri-drag-region>
+            <span id="file-name" class="file-name" title="" data-tauri-drag-region></span>
+            <span id="meta-badges" class="meta-text" data-tauri-drag-region></span>
           </div>
         </div>
         <div class="topbar-right">
-          <button id="btn-open-file" class="tb-btn" title="打开视频文件 (Ctrl+O)">
-            <span class="icon-slot" data-icon="folder-open"></span>
-            <span>打开</span>
-          </button>
-          <button id="btn-context-menu" class="tb-btn" title="管理 Windows 右键菜单与导出设置">
-            <span id="ctx-status-dot" class="status-dot"></span>
-            <span>右键菜单</span>
-          </button>
+          <div class="topbar-tools">
+            <button id="btn-open-file" class="tb-btn" title="打开视频文件 (Ctrl+O)">
+              <span class="icon-slot" data-icon="folder-open"></span>
+              <span>打开</span>
+            </button>
+            <button id="btn-context-menu" class="tb-btn" title="管理 Windows 右键菜单与导出设置">
+              <span id="ctx-status-dot" class="status-dot"></span>
+              <span>右键菜单</span>
+            </button>
+          </div>
+          <span class="win-sep"></span>
+          <div class="win-controls" aria-label="窗口控制">
+            <button id="btn-win-min" class="win-btn" title="最小化" aria-label="最小化">
+              <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+                <path d="M1 5.5h8" stroke="currentColor" stroke-width="1" />
+              </svg>
+            </button>
+            <button id="btn-win-max" class="win-btn" title="最大化" aria-label="最大化">
+              <svg id="icon-win-max" viewBox="0 0 10 10" width="10" height="10" fill="none" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="7" height="7" stroke="currentColor" stroke-width="1" />
+              </svg>
+              <svg id="icon-win-restore" class="hidden" viewBox="0 0 10 10" width="10" height="10" fill="none" aria-hidden="true">
+                <path d="M3 1.5h5.5V7" stroke="currentColor" stroke-width="1" />
+                <rect x="1.5" y="3" width="5.5" height="5.5" stroke="currentColor" stroke-width="1" />
+              </svg>
+            </button>
+            <button id="btn-win-close" class="win-btn win-close" title="关闭" aria-label="关闭">
+              <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+                <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.1" />
+              </svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -82,8 +112,13 @@
         </div>
 
         <div class="ctrl-group">
-          <button id="btn-set-in" class="flat-btn" title="将当前位置设为起点 (I)">设起点 (I)</button>
-          <button id="btn-set-out" class="flat-btn" title="将当前位置设为终点 (O)">设终点 (O)</button>
+          <button id="btn-set-in" class="flat-btn" title="将当前位置设为当前片段起点 (I)">设起点 (I)</button>
+          <button id="btn-set-out" class="flat-btn" title="将当前位置设为当前片段终点 (O)">设终点 (O)</button>
+
+          <span class="sep"></span>
+
+          <button id="btn-split-segment" class="flat-btn add-seg-btn" title="在白色进度条位置将当前片段一刀切成两段 (B)">✂ 分割 (B)</button>
+          <button id="btn-add-segment" class="flat-btn" title="在时间轴上新增一个可框选片段 (A)">+ 新片段 (A)</button>
 
           <span class="sep"></span>
 
@@ -127,6 +162,7 @@
         <div id="timeline-scroll" class="timeline-scroll">
           <div id="timeline-track" class="timeline-track">
             <div id="timeline-thumbs" class="timeline-thumbs"></div>
+            <div id="timeline-segments" class="timeline-segments"></div>
             <div id="timeline-ruler" class="timeline-ruler"></div>
 
             <!-- Dimmed masks outside selection -->
@@ -157,6 +193,46 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Compact Multi-Segment Panel (shown automatically when >= 2 segments) -->
+      <section id="segments-panel" class="segments-panel hidden">
+        <div class="segments-bar">
+          <div class="segments-bar-left">
+            <span id="segments-count-label" class="segments-title">共 2 段（已勾选 2 段）</span>
+            <span class="segments-hint">点击片段切换编辑，勾选控制是否导出</span>
+            <button id="btn-seg-select-all" class="flat-btn xs-btn" title="全选 / 取消全选">全选</button>
+            <button id="btn-seg-reset" class="flat-btn xs-btn danger-text" title="重置为单个全片片段">重置为单段</button>
+          </div>
+          <div class="segments-bar-right">
+            <div class="segmented sm-segmented" role="radiogroup" aria-label="多段导出方式">
+              <button id="batch-separate" class="seg-btn active" data-batch="separate">各自独立文件</button>
+              <button id="batch-merge" class="seg-btn" data-batch="merge">合并为一个文件</button>
+            </div>
+
+            <div id="transition-controls" class="transition-controls hidden">
+              <div class="select-wrap sm-select" title="片段之间的转场过渡效果（添加转场时自动使用 NVENC 硬件重编码）">
+                <select id="transition-select">
+                  <option value="none">无转场 (无损直拼)</option>
+                  <option value="fade">叠化 (Fade)</option>
+                  <option value="fadeblack">黑场过渡</option>
+                  <option value="slideleft">左滑切换</option>
+                  <option value="wipeleft">擦除过渡</option>
+                  <option value="dissolve">溶解过渡</option>
+                </select>
+              </div>
+              <div id="transition-dur-wrap" class="select-wrap sm-select hidden" title="转场持续时长">
+                <select id="transition-duration">
+                  <option value="0.3">0.3s</option>
+                  <option value="0.5" selected>0.5s</option>
+                  <option value="0.8">0.8s</option>
+                  <option value="1.2">1.2s</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="segments-list" class="segments-list"></div>
       </section>
 
       <!-- Clean Native Footer Action Bar -->
@@ -196,7 +272,7 @@
 
           <div id="export-buttons-wrap" class="export-buttons-wrap">
             <button id="btn-export-same" class="btn btn-primary" title="直接导出到原视频所在文件夹 (Ctrl+S)">
-              <span>导出至同文件夹</span>
+              <span id="same-export-label">导出至同文件夹</span>
             </button>
 
             <div class="split-btn-group">

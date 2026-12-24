@@ -1,4 +1,4 @@
-import type { ThumbnailFrame } from './types';
+import type { ClipSegmentItem, ThumbnailFrame } from './types';
 
 export function formatTime(sec: number, showMillis = true): string {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -29,6 +29,7 @@ export class TimelineController {
   private scrollEl: HTMLElement;
   private trackEl: HTMLElement;
   private thumbsEl: HTMLElement;
+  private segmentsEl: HTMLElement;
   private rulerEl: HTMLElement;
   private maskLeftEl: HTMLElement;
   private maskRightEl: HTMLElement;
@@ -61,6 +62,7 @@ export class TimelineController {
     this.scrollEl = document.getElementById('timeline-scroll')!;
     this.trackEl = document.getElementById('timeline-track')!;
     this.thumbsEl = document.getElementById('timeline-thumbs')!;
+    this.segmentsEl = document.getElementById('timeline-segments')!;
     this.rulerEl = document.getElementById('timeline-ruler')!;
     this.maskLeftEl = document.getElementById('mask-left')!;
     this.maskRightEl = document.getElementById('mask-right')!;
@@ -87,6 +89,7 @@ export class TimelineController {
     this.zoomInput.value = '1';
     this.zoomValueEl.textContent = '1.0x';
     this.thumbsEl.innerHTML = '';
+    this.segmentsEl.innerHTML = '';
     this.applyZoomWidth();
     this.renderRuler();
     this.renderPositions();
@@ -117,8 +120,43 @@ export class TimelineController {
     }
   }
 
+  public renderSavedSegments(
+    segments: ClipSegmentItem[],
+    activeId: number | null,
+    onSelect: (seg: ClipSegmentItem) => void
+  ): void {
+    this.segmentsEl.innerHTML = '';
+    if (this.duration <= 0 || segments.length <= 1) return;
+
+    segments.forEach((seg, idx) => {
+      // Active segment is already represented by the interactive #selection-box with handles
+      if (seg.id === activeId) return;
+
+      const left = this.pct(seg.startTime);
+      const right = this.pct(seg.endTime);
+      const mark = document.createElement('div');
+      mark.className = 'tl-seg-mark';
+      if (!seg.selected) mark.classList.add('unchecked');
+      mark.style.left = `${left}%`;
+      mark.style.width = `${Math.max(0.4, right - left)}%`;
+      mark.title = `片段 #${idx + 1} (${formatTime(seg.startTime)} – ${formatTime(seg.endTime)})，点击切换到此片段编辑`;
+
+      const tag = document.createElement('span');
+      tag.className = 'tl-seg-tag';
+      tag.textContent = `#${idx + 1}`;
+      mark.appendChild(tag);
+
+      mark.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        onSelect(seg);
+      });
+
+      this.segmentsEl.appendChild(mark);
+    });
+  }
+
   public isScrubbing(): boolean {
-    return this.dragMode !== 'none';
+    return this.dragMode === 'scrub';
   }
 
   public getRange(): { inTime: number; outTime: number } {
@@ -226,17 +264,13 @@ export class TimelineController {
       if (this.dragMode === 'in') {
         const t = Math.max(0, Math.min(this.timeFromClientX(e.clientX), this.outTime - minSpan));
         this.inTime = t;
-        this.currentTime = t;
         this.renderPositions();
         this.callbacks.onRangeChange(this.inTime, this.outTime, true);
-        this.throttledSeek(t, false);
       } else if (this.dragMode === 'out') {
         const t = Math.min(this.duration, Math.max(this.timeFromClientX(e.clientX), this.inTime + minSpan));
         this.outTime = t;
-        this.currentTime = t;
         this.renderPositions();
         this.callbacks.onRangeChange(this.inTime, this.outTime, true);
-        this.throttledSeek(t, false);
       } else if (this.dragMode === 'range') {
         const rect = this.trackEl.getBoundingClientRect();
         const deltaSec = ((e.clientX - this.dragStartX) / Math.max(1, rect.width)) * this.duration;
@@ -244,10 +278,8 @@ export class TimelineController {
         const nextIn = Math.max(0, Math.min(this.duration - span, this.dragInitIn + deltaSec));
         this.inTime = nextIn;
         this.outTime = nextIn + span;
-        this.currentTime = this.inTime;
         this.renderPositions();
         this.callbacks.onRangeChange(this.inTime, this.outTime, true);
-        this.throttledSeek(this.inTime, false);
       } else if (this.dragMode === 'scrub') {
         const t = this.timeFromClientX(e.clientX);
         this.currentTime = t;
@@ -267,15 +299,8 @@ export class TimelineController {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
 
-      if (mode === 'in') {
+      if (mode === 'in' || mode === 'out' || mode === 'range') {
         this.callbacks.onRangeChange(this.inTime, this.outTime, false);
-        this.callbacks.onSeek(this.inTime, true);
-      } else if (mode === 'out') {
-        this.callbacks.onRangeChange(this.inTime, this.outTime, false);
-        this.callbacks.onSeek(this.outTime, true);
-      } else if (mode === 'range') {
-        this.callbacks.onRangeChange(this.inTime, this.outTime, false);
-        this.callbacks.onSeek(this.inTime, true);
       } else if (mode === 'scrub') {
         this.callbacks.onSeek(this.currentTime, true);
       }

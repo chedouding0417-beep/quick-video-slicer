@@ -25,6 +25,11 @@ pub struct ContextMenuStatus {
 
 #[cfg(windows)]
 pub fn copy_file_to_clipboard(file_path: &str) -> Result<(), String> {
+    copy_files_to_clipboard(&[file_path.to_string()])
+}
+
+#[cfg(windows)]
+pub fn copy_files_to_clipboard(file_paths: &[String]) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
@@ -35,19 +40,26 @@ pub fn copy_file_to_clipboard(file_path: &str) -> Result<(), String> {
     use windows::Win32::System::Ole::CF_HDROP;
     use windows::Win32::UI::Shell::DROPFILES;
 
-    let canonical = std::fs::canonicalize(file_path)
-        .map(|p| {
-            let s = p.to_string_lossy().to_string();
-            s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-        })
-        .unwrap_or_else(|_| file_path.to_string());
-
-    if !Path::new(&canonical).exists() {
-        return Err(format!("文件不存在，无法复制到剪贴板: {canonical}"));
+    if file_paths.is_empty() {
+        return Err("没有可复制到剪贴板的文件".to_string());
     }
 
-    let mut wide: Vec<u16> = OsStr::new(&canonical).encode_wide().collect();
-    wide.push(0); // null-terminate path
+    let mut wide: Vec<u16> = Vec::new();
+    for file_path in file_paths {
+        let canonical = std::fs::canonicalize(file_path)
+            .map(|p| {
+                let s = p.to_string_lossy().to_string();
+                s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+            })
+            .unwrap_or_else(|_| file_path.to_string());
+
+        if !Path::new(&canonical).exists() {
+            return Err(format!("文件不存在，无法复制到剪贴板: {canonical}"));
+        }
+
+        wide.extend(OsStr::new(&canonical).encode_wide());
+        wide.push(0); // null-terminate each path
+    }
     wide.push(0); // double-null terminate list
 
     let header_size = std::mem::size_of::<DROPFILES>();
@@ -111,6 +123,11 @@ pub fn copy_file_to_clipboard(file_path: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub fn copy_file_to_clipboard(_file_path: &str) -> Result<(), String> {
+    Err("仅支持 Windows 平台".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn copy_files_to_clipboard(_file_paths: &[String]) -> Result<(), String> {
     Err("仅支持 Windows 平台".to_string())
 }
 
